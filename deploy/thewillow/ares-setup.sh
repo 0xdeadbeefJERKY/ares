@@ -106,14 +106,24 @@ echo "==> python 3.13 for tooling (the box's python3 is 3.14; netexec & co. don'
 # uv is fetched from PyPI (the wheel bundles a self-contained binary) and keeps
 # its CPython under /opt/ares/python — root-owned, world-executable, so the
 # ares user can run the venvs. Nothing lands in the operator's home.
-if [ ! -x /opt/ares/uv-venv/bin/uv ]; then
+# Pin uv to the version this flow was validated with — newer uv releases mark
+# their managed pythons EXTERNALLY-MANAGED and change layout details; that
+# drift broke the first re-run.
+if ! /opt/ares/uv-venv/bin/uv --version 2>/dev/null | grep -q " 0.13.9"; then
+  rm -rf /opt/ares/uv-venv /opt/ares/python
   python3 -m venv /opt/ares/uv-venv
-  /opt/ares/uv-venv/bin/pip install -q --no-cache-dir uv
+  /opt/ares/uv-venv/bin/pip install -q --no-cache-dir "uv==0.13.9"
 fi
 export UV_PYTHON_INSTALL_DIR=/opt/ares/python
 /opt/ares/uv-venv/bin/uv python install 3.13
 PY="$(ls -d /opt/ares/python/cpython-3.13*/bin/python3 2>/dev/null | head -1)"
 [ -n "$PY" ] || { echo "FATAL: uv did not produce a python 3.13" >&2; exit 1; }
+# Belt and braces: some uv / python-build-standalone combos ship an
+# EXTERNALLY-MANAGED marker that makes pip refuse installs even inside venvs
+# created from the python (pip resolves the marker through the symlinked
+# stdlib). This is our private, root-owned install — drop the marker.
+STDLIB="$("$PY" -c 'import sysconfig; print(sysconfig.get_path("stdlib"))')"
+rm -f "$STDLIB/EXTERNALLY-MANAGED"
 chmod -R a+rX /opt/ares/python /opt/ares/uv-venv
 
 echo "==> attack tooling (python 3.13 venvs + git tools)"
