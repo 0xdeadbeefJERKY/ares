@@ -176,7 +176,9 @@ systemctl enable --now ares-window-agent.timer
 echo "==> verification"
 sleep 2
 sudo -u ares env PATH=/opt/ares/bin:/usr/bin:/bin /opt/ares/bin/ares --version
-redis-cli -u "$ARES_REDIS_URL" ping 2>/dev/null || redis-cli -a "$REDIS_PW" -h 127.0.0.1 -p 6391 ping 2>/dev/null || echo "WARN: redis ping failed"
+# REDISCLI_AUTH instead of the URL: no secret in redis-cli's argv (ps-readable).
+REDISCLI_AUTH="$REDIS_PW" redis-cli -u "redis://127.0.0.1:6391/0" ping 2>/dev/null \
+  || echo "WARN: redis ping failed"
 systemctl is-active ares-redis ares-nats ares-dispatch || true
 
 echo "==> range reachability (needs Ludus-side SNAT on 192.0.2.250 — see deploy README)"

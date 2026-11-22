@@ -10,6 +10,16 @@ set -u
 export PATH=/opt/ares/tools/bin:/opt/ares/bin:/usr/local/bin:/usr/bin:/bin
 source /opt/ares/etc/ares.env
 
+# redis-cli with -u exposes the password in argv, which other local users can
+# read via /proc/<pid>/cmdline (no hidepid on this box) — REDISCLI_AUTH keeps
+# it in the environment, visible only to the process owner and root.
+case "${ARES_REDIS_URL:-}" in
+  redis://:*@*)
+    export REDISCLI_AUTH="${ARES_REDIS_URL#redis://:}"; REDISCLI_AUTH="${REDISCLI_AUTH%%@*}"
+    ARES_REDIS_URL_CLI="$(printf '%s' "$ARES_REDIS_URL" | sed 's|//:[^@]*@|//|')" ;;
+  *) ARES_REDIS_URL_CLI="${ARES_REDIS_URL:-redis://127.0.0.1:6391/0}" ;;
+esac
+
 LOG_DIR=/var/lib/ares/logs
 DISPATCH_LOG="$LOG_DIR/dispatch.log"
 mkdir -p "$LOG_DIR"
@@ -20,7 +30,7 @@ log "dispatcher started (pid $$)"
 
 while true; do
   # BLPOP with --raw prints "key\nvalue"; empty output on timeout.
-  payload="$(redis-cli -u "$ARES_REDIS_URL" --raw BLPOP ares:operations 30 2>>"$DISPATCH_LOG" | tail -n 1)"
+  payload="$(redis-cli -u "$ARES_REDIS_URL_CLI" --raw BLPOP ares:operations 30 2>>"$DISPATCH_LOG" | tail -n 1)"
   if [ -z "$payload" ]; then sleep 5; continue; fi
 
   op_id="$(printf '%s' "$payload" | python3 -c 'import json,sys;print(json.load(sys.stdin)["operation_id"])' 2>>"$DISPATCH_LOG")"

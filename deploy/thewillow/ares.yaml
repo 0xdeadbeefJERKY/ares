@@ -137,4 +137,4 @@ grafana:
   dashboard_uid: ares-redteam
 observability:
   loki_url: ''
-  prometheus_url: http://localhost:9090
+  prometheus_url: ''

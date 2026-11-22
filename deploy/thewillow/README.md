@@ -11,8 +11,18 @@ Ludus VM at `192.168.122.10`), configured to the contract in
 sudo ~/src/ares/deploy/thewillow/ares-setup.sh
 ```
 
-Idempotent. Builds nothing (binary prebuilt at `~/src/ares/target/release/ares`);
-it ends with a range-reachability check (`10.1.10.10:445`, `10.2.10.37:445`).
+Idempotent. Ends with a range-reachability check (`10.1.10.10:445`, `10.2.10.37:445`).
+
+The binary must be the **no-blue** build (contract: no blue-team code shipped):
+
+```bash
+cd ~/src/ares && cargo build --release --no-default-features
+```
+
+(Upstream's red paths reference one blue-only constant unguarded; this tree
+carries a small `orchestrator::blue_compat` shim on branch `thewillow/no-blue`
+so `--no-default-features` builds clean. All 4382 tests pass in both profiles.)
+
 Prereq: the Ludus-side SNAT (already applied — see below).
 
 ## What runs where

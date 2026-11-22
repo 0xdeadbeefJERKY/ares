@@ -33,18 +33,19 @@ windows="$(sudo -n -u rangelabels "$RL" due 2>/dev/null)" || { log "gate refused
 
 now_epoch=$(date +%s)
 
-# --- stop ops whose window has ended -----------------------------------------
+# --- stop ops in time (contract rule 2: an op must END before the window's end) -
+# Issued at T-5min so the stop lands inside the window even with the 10-min timer.
 python3 - "$STATE" "$now_epoch" <<'PY' > "$STATE_DIR/stop.txt" 2>>/var/lib/ares/logs/window-agent.log
 import json, sys, datetime
 state, now = json.load(open(sys.argv[1])), int(sys.argv[2])
 for wid, e in state.items():
     end = datetime.datetime.fromisoformat(e["end"].replace("Z", "+00:00")).timestamp()
-    if end <= now and e.get("op_id") and e.get("status", "") != "stopped":
+    if end - now <= 300 and e.get("op_id") and e.get("status", "") != "stopped":
         print(e["op_id"])
 PY
 while read -r op_id; do
   [ -n "$op_id" ] || continue
-  log "window ended: stopping $op_id"
+  log "window closing: stopping $op_id"
   ares ops stop "$op_id" >> "$LOG" 2>&1
   python3 - "$STATE" "$op_id" <<'PY'
 import json, sys
