@@ -172,6 +172,7 @@ venvpip /opt/ares/tools-coercer install -q Coercer
 for n in coercer Coercer.py; do
   printf '#!/bin/sh\nexec /opt/ares/tools-coercer/bin/coercer "$@"\n' > "/opt/ares/tools/bin/$n"
 done
+chmod 0755 /opt/ares/tools/bin/bloodyAD /opt/ares/tools/bin/coercer /opt/ares/tools/bin/Coercer.py
 
 # pywhisker needs pyOpenSSL<25 in its own venv (its PFX export uses
 # OpenSSL.crypto.PKCS12); a shared pin would break netexec/impacket-ldap.
@@ -205,6 +206,10 @@ done
 for n in krbrelayx krbrelayx.py; do
   printf '#!/bin/sh\nexec /opt/ares/tools/bin/python3 /opt/ares/krbrelayx/krbrelayx.py "$@"\n' > "/opt/ares/tools/bin/$n"
 done
+chmod 0755 /opt/ares/tools/bin/responder /opt/ares/tools/bin/responder.py \
+  /opt/ares/tools/bin/Responder.py /opt/ares/tools/bin/addspn /opt/ares/tools/bin/addspn.py \
+  /opt/ares/tools/bin/krbrelayx /opt/ares/tools/bin/krbrelayx.py \
+  /opt/ares/tools/bin/targetedKerberoast.py /opt/ares/tools/bin/targetedkerberoast.py
 
 # impacket installs its examples as bin/X.py, but ares dispatch calls both
 # impacket-X and bare X (secretsdump, ntlmrelayx, ...) — generate both alias
