@@ -127,63 +127,115 @@ rm -f "$STDLIB/EXTERNALLY-MANAGED"
 chmod -R a+rX /opt/ares/python /opt/ares/uv-venv
 
 echo "==> attack tooling (python 3.13 venvs + git tools)"
-PIP() { "$PY" -m pip --no-cache-dir "$@"; }
-# Core: NetExec is distributed from git (not on PyPI) and itself depends on
-# git-main impacket, so install both from the same sources in one resolve.
+export PIP_ROOT_USER_ACTION=ignore PIP_DISABLE_PIP_VERSION_CHECK=1
+# venv-scoped pip: venvpip <venv-dir> <pip args...>. Always target the venv's
+# own interpreter — an earlier bug pointed at the base python and polluted it.
+venvpip() { "$1/bin/python3" -m pip --no-cache-dir "${@:2}"; }
+
+# If a previous (buggy) run polluted the base python, start clean.
+if "$PY" -c "import impacket" >/dev/null 2>&1; then
+  echo "    base python carries leftover packages from an older run; reinstalling it"
+  rm -rf /opt/ares/python
+  /opt/ares/uv-venv/bin/uv python install 3.13
+  PY="$(ls -d /opt/ares/python/cpython-3.13*/bin/python3 2>/dev/null | head -1)"
+fi
+
+# Shared venv: NetExec is git-only (not on PyPI) and itself depends on
+# git-main impacket. Everything after it installs in ONE resolve so pip keeps
+# the pins mutually consistent (certipy-ad forces cryptography~=42.0.8 and
+# impacket~=0.13.0 — the same set netexec's certipy-nxc wants). bloodyAD
+# (cryptography==44.0.2) and Coercer (impacket<0.11) are mutually exclusive
+# with that set and get their own venvs below.
 "$PY" -m venv --clear /opt/ares/tools
-PIP install -q --upgrade pip
-PIP install \
+venvpip /opt/ares/tools install -q --upgrade pip
+venvpip /opt/ares/tools install \
   "netexec @ git+https://github.com/Pennyw0rth/NetExec" \
   "impacket @ git+https://github.com/fortra/impacket"
-# The rest — tolerate individual failures so one broken package can't block
-# the whole install; the summary below lists what needs attention.
-FAILED=""
-for pkg in certipy-ad lsassy dploot bloodyAD mitm6 Coercer sprayhound adidnsdump bloodhound-python; do
-  PIP install -q "$pkg" || { FAILED="$FAILED $pkg"; echo "WARN: $pkg failed to install"; }
+SHARED_SET="certipy-ad lsassy dploot mitm6 sprayhound adidnsdump bloodhound-python"
+if ! venvpip /opt/ares/tools install $SHARED_SET; then
+  echo "WARN: shared resolve failed; falling back to per-package installs"
+  for pkg in $SHARED_SET; do
+    venvpip /opt/ares/tools install -q "$pkg" || echo "WARN: $pkg failed to install"
+  done
+fi
+venvpip /opt/ares/tools check || echo "WARN: shared venv has dependency conflicts (see above)"
+
+# bloodyAD: cryptography==44.0.2 (exact pin) — exclusive with certipy's ~=42.0.8
+"$PY" -m venv --clear /opt/ares/tools-bloodyad
+venvpip /opt/ares/tools-bloodyad install -q bloodyAD
+printf '#!/bin/sh\nexec /opt/ares/tools-bloodyad/bin/bloodyAD "$@"\n' > /opt/ares/tools/bin/bloodyAD
+
+# Coercer: impacket<0.11 — exclusive with the shared 0.13.x. Entry point is
+# `coercer`; keep a Coercer.py alias too.
+"$PY" -m venv --clear /opt/ares/tools-coercer
+venvpip /opt/ares/tools-coercer install -q Coercer
+for n in coercer Coercer.py; do
+  printf '#!/bin/sh\nexec /opt/ares/tools-coercer/bin/coercer "$@"\n' > "/opt/ares/tools/bin/$n"
 done
-[ -z "$FAILED" ] || echo "WARN: tools needing attention:$FAILED"
+
 # pywhisker needs pyOpenSSL<25 in its own venv (its PFX export uses
 # OpenSSL.crypto.PKCS12); a shared pin would break netexec/impacket-ldap.
 "$PY" -m venv --clear /opt/ares/tools-pywhisker
-PIP install -q "pyOpenSSL<25" pywhisker
+venvpip /opt/ares/tools-pywhisker install -q "pyOpenSSL<25" pywhisker
 ln -sf /opt/ares/tools-pywhisker/bin/pywhisker /opt/ares/tools/bin/pywhisker
-# targetedKerberoast: clone + own venv, wrapper in tools/bin
+
+# targetedKerberoast: clone + own venv (its requirements pin old impacket);
+# dispatch calls targetedkerberoast.py — provide both spellings.
 if [ ! -d /opt/ares/targetedKerberoast ]; then
   git clone -q --depth 1 https://github.com/ShutdownRepo/targetedKerberoast /opt/ares/targetedKerberoast
 fi
 "$PY" -m venv --clear /opt/ares/tools-tk
-/opt/ares/tools-tk/bin/pip install -q --no-cache-dir -r /opt/ares/targetedKerberoast/requirements.txt 2>/dev/null || \
-  /opt/ares/tools-tk/bin/pip install -q --no-cache-dir impacket dnspython
-printf '#!/bin/sh\nexec /opt/ares/tools-tk/bin/python3 /opt/ares/targetedKerberoast/targetedKerberoast.py "$@"\n' \
-  > /opt/ares/tools/bin/targetedKerberoast.py
-chmod 0755 /opt/ares/tools/bin/targetedKerberoast.py
-# Responder (LGPL poisoning) + krbrelayx (addspn/krbrelay)
+venvpip /opt/ares/tools-tk install -q -r /opt/ares/targetedKerberoast/requirements.txt 2>/dev/null ||
+  venvpip /opt/ares/tools-tk install -q impacket dnspython
+for n in targetedKerberoast.py targetedkerberoast.py; do
+  printf '#!/bin/sh\nexec /opt/ares/tools-tk/bin/python3 /opt/ares/targetedKerberoast/targetedKerberoast.py "$@"\n' \
+    > "/opt/ares/tools/bin/$n"
+done
+
+# Responder + krbrelayx: git clones, run with the shared venv python (they
+# import impacket). Dispatch calls responder[.py] / addspn[.py] / krbrelayx.
 [ -d /opt/ares/Responder ] || git clone -q --depth 1 https://github.com/lgandx/Responder /opt/ares/Responder
-ln -sf /opt/ares/Responder/Responder.py /opt/ares/tools/bin/Responder.py
-ln -sf /opt/ares/Responder/Responder.py /opt/ares/tools/bin/responder
 [ -d /opt/ares/krbrelayx ] || git clone -q --depth 1 https://github.com/dirkjanm/krbrelayx /opt/ares/krbrelayx
-ln -sf /opt/ares/krbrelayx/addspn.py /opt/ares/tools/bin/addspn.py
-ln -sf /opt/ares/krbrelayx/krbrelayx.py /opt/ares/tools/bin/krbrelayx.py
-# impacket installs its examples as bin/X.py, but ares dispatch calls
-# impacket-X — generate the prefixed aliases from impacket's own file list.
-"$PY" - <<'PY'
+for n in responder responder.py Responder.py; do
+  printf '#!/bin/sh\nexec /opt/ares/tools/bin/python3 /opt/ares/Responder/Responder.py "$@"\n' > "/opt/ares/tools/bin/$n"
+done
+for n in addspn addspn.py; do
+  printf '#!/bin/sh\nexec /opt/ares/tools/bin/python3 /opt/ares/krbrelayx/addspn.py "$@"\n' > "/opt/ares/tools/bin/$n"
+done
+for n in krbrelayx krbrelayx.py; do
+  printf '#!/bin/sh\nexec /opt/ares/tools/bin/python3 /opt/ares/krbrelayx/krbrelayx.py "$@"\n' > "/opt/ares/tools/bin/$n"
+done
+
+# impacket installs its examples as bin/X.py, but ares dispatch calls both
+# impacket-X and bare X (secretsdump, ntlmrelayx, ...) — generate both alias
+# forms from impacket's own file list. smbclient stays samba's.
+# NOTE: run with the shared venv's python — the metadata lives there.
+/opt/ares/tools/bin/python3 - <<'PY'
 import os
 from importlib.metadata import distribution
 bindir = "/opt/ares/tools/bin"
+DENY = {"smbclient"}
 made = 0
+def link(target, name):
+    global made
+    if name in DENY:
+        return
+    path = os.path.join(bindir, name)
+    if not os.path.exists(path):
+        os.symlink(target, path); made += 1
 for f in distribution("impacket").files or []:
     p = str(f)
     if p.endswith(".py") and "/bin/" in p:
         base = os.path.basename(p)
-        link = os.path.join(bindir, f"impacket-{base[:-3]}")
-        if not os.path.exists(link):
-            os.symlink(os.path.join(bindir, base), link); made += 1
-print(f"generated {made} impacket-* aliases")
+        target = os.path.join(bindir, base)
+        link(target, f"impacket-{base[:-3]}")
+        link(target, base[:-3])
+print(f"generated {made} impacket aliases")
 PY
-# common lowercase alias for PetitPotam
-[ -e /opt/ares/tools/bin/impacket-PetitPotam ] && \
-  ln -sf /opt/ares/tools/bin/impacket-PetitPotam /opt/ares/tools/bin/petitpotam || true
-chmod -R 0755 /opt/ares/Responder /opt/ares/krbrelayx /opt/ares/targetedKerberoast 2>/dev/null || true
+[ -e /opt/ares/tools/bin/PetitPotam.py ] && \
+  ln -sf PetitPotam.py /opt/ares/tools/bin/petitpotam || true
+chmod -R a+rX /opt/ares/tools /opt/ares/tools-bloodyad /opt/ares/tools-coercer /opt/ares/tools-pywhisker /opt/ares/tools-tk
+chmod -R u+rwX /opt/ares/tools /opt/ares/tools-bloodyad /opt/ares/tools-coercer /opt/ares/tools-pywhisker /opt/ares/tools-tk
 
 echo "==> wordlists (canonical paths the cracker expects)"
 install -d -m 0755 /usr/share/wordlists
