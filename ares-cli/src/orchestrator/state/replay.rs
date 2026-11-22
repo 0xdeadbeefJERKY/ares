@@ -41,7 +41,7 @@ fn classify_revocation_strength(
     kdc_declared: &mut HashSet<String>,
     blue_actuated: &mut HashSet<String>,
 ) {
-    use crate::orchestrator::blue::simulated_response::BLUE_SIMULATED_SOURCE_PREFIX;
+    use crate::orchestrator::blue_compat::BLUE_SIMULATED_SOURCE_PREFIX;
     use crate::orchestrator::result_processing::containment_recovery::KDC_CLIENT_REVOKED_MARKER;
     if source.contains(KDC_CLIENT_REVOKED_MARKER) {
         kdc_declared.insert(key.to_string());

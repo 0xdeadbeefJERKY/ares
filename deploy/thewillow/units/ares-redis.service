@@ -1,0 +1,18 @@
+[Unit]
+Description=Ares dedicated Redis (ares user, localhost only)
+After=network.target
+
+[Service]
+Type=simple
+User=ares
+Group=ares
+ExecStart=/usr/bin/redis-server /opt/ares/etc/redis.conf
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ares
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=Ares dedicated NATS JetStream (ares user, localhost only)
+After=network.target
+
+[Service]
+Type=simple
+User=ares
+Group=ares
+ExecStart=/opt/ares/bin/nats-server -c /opt/ares/etc/nats.conf
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/ares
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -43,7 +43,7 @@ impl SharedState {
             crate::orchestrator::result_processing::containment_recovery::KDC_CLIENT_REVOKED_MARKER,
         );
         let blue_actuated = source.starts_with(
-            crate::orchestrator::blue::simulated_response::BLUE_SIMULATED_SOURCE_PREFIX,
+            crate::orchestrator::blue_compat::BLUE_SIMULATED_SOURCE_PREFIX,
         );
         let (added, attribution) = {
             let mut state = self.inner.write().await;
@@ -134,7 +134,7 @@ impl SharedState {
     pub async fn publish_krbtgt_rotated(&self, domain: &str, source: &str) -> bool {
         let key = domain.to_lowercase();
         let blue_actuated = source.starts_with(
-            crate::orchestrator::blue::simulated_response::BLUE_SIMULATED_SOURCE_PREFIX,
+            crate::orchestrator::blue_compat::BLUE_SIMULATED_SOURCE_PREFIX,
         );
         let (added, attribution) = {
             let mut state = self.inner.write().await;

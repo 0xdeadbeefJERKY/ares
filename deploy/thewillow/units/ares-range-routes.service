@@ -1,0 +1,13 @@
+[Unit]
+Description=Route the DreadGOAD ranges via the Ludus VM (ares attack path)
+After=network-online.target libvirtd.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/ip route replace 10.1.0.0/16 via 192.168.122.10
+ExecStart=/sbin/ip route replace 10.2.0.0/16 via 192.168.122.10
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

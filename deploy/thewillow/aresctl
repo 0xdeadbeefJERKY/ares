@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# aresctl — operator wrapper for driving the local Ares deployment as the
+# `ares` user. Usage: ./aresctl <ares args...>   e.g.:
+#   ./aresctl ops list
+#   ./aresctl ops status --latest
+#   ./aresctl ops loot --latest --watch 10
+#   ./aresctl config show --models
+# Manual op submission (only inside a rangelabels window!):
+#   ./aresctl ops submit thewillow-goad sevenkingdoms.local \
+#       --ips 10.1.10.10,10.1.10.11,10.1.10.12,10.1.10.22,10.1.10.23,10.1.10.31,10.1.10.32 \
+#       --pin-active --model ollama/GLM-5.3-Flash-EXL3
+set -euo pipefail
+exec sudo -u ares env -i \
+  HOME=/var/lib/ares \
+  PATH=/opt/ares/tools/bin:/opt/ares/bin:/usr/local/bin:/usr/bin:/bin \
+  ARES_CONFIG=/opt/ares/etc/ares.yaml \
+  ARES_REDIS_URL="$(sudo grep -oP '(?<=ARES_REDIS_URL=).*' /opt/ares/etc/ares.env)" \
+  ARES_NATS_URL="$(sudo grep -oP '(?<=ARES_NATS_URL=).*' /opt/ares/etc/ares.env)" \
+  ARES_TOOL_DISPATCH=local \
+  ARES_LLM_MODEL=ollama/GLM-5.3-Flash-EXL3 \
+  OLLAMA_BASE_URL=http://100.75.244.57:8888 \
+  ARES_REPORT_DIR=/var/lib/ares/reports \
+  /opt/ares/bin/ares "$@"

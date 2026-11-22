@@ -1,0 +1,18 @@
+[Unit]
+Description=Ares op dispatcher (BLPOP ares:operations -> serialized orchestrators)
+Requires=ares-redis.service ares-nats.service
+After=ares-redis.service ares-nats.service network-online.target
+
+[Service]
+Type=simple
+User=ares
+Group=ares
+EnvironmentFile=/opt/ares/etc/ares.env
+ExecStart=/opt/ares/bin/ares-dispatch.sh
+Restart=always
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

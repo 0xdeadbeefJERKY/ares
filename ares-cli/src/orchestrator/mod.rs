@@ -15,6 +15,7 @@ mod automation;
 mod automation_spawner;
 #[cfg(feature = "blue")]
 mod blue;
+mod blue_compat;
 mod bootstrap;
 pub(crate) mod callback_handler;
 pub(crate) mod cleanup;

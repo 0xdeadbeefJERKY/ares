@@ -1,0 +1,140 @@
+# Ares config — thewillow local deployment (generated from config/ares.yaml)
+# All roles -> GLM-5.3-Flash on the tailnet (spark-f589:8888, OpenAI-compatible).
+# Blue team disabled by contract (see ~/src/range-stack/labels/ARES-INTEGRATION.md).
+operation:
+  name: ares-multi-agent
+  namespace: attack-simulation
+  checkpoint_interval: 60
+  max_concurrent_tasks: 8
+  task_dispatch_delay: 1.0
+  rate_limit_backoff: 15.0
+  rate_limit_threshold: 2
+  stop_on_domain_admin: false
+  stop_on_golden_ticket: false
+  strategy: comprehensive
+  continue_after_da: true
+  exclude_techniques: []
+  technique_weights:
+    esc1: 1
+    esc4: 1
+    constrained_delegation: 2
+    unconstrained_delegation: 2
+    rbcd: 2
+    acl_abuse: 3
+    mssql_access: 3
+    mssql_impersonation: 3
+    mssql_linked: 3
+  selection_temperature: 0.7
+  novelty:
+    enabled: true
+    scope: per-campaign
+  randomize_entry_foothold: true
+  emit_path_records: true
+  acl_publish_cap: 200
+orchestrator:
+  planner_enabled: true
+  mediation_enabled: false
+agents:
+  orchestrator:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 200
+    tools:
+    - dispatch_recon
+    - dispatch_credential_access
+    - dispatch_crack
+    - dispatch_lateral_movement
+    - dispatch_privesc_exploit
+    - dispatch_coercion
+    - get_pending_tasks
+    - get_agent_status
+    - get_all_credentials
+    - get_all_hashes
+    - get_credential_summary
+    - get_hash_summary
+    - get_operation_summary
+    - complete_operation
+  recon:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 100
+  credential_access:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 100
+  cracker:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 150
+  acl:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 150
+  privesc:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 100
+  lateral:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 300
+  coercion:
+    model: ollama/GLM-5.3-Flash-EXL3
+    max_steps: 30
+timeouts:
+  agent_heartbeat: 180
+  task_timeout: 300
+  operation_timeout: 3600
+  lateral_movement: 180
+  hash_cracking: 600
+  exploitation: 900
+recovery:
+  enabled: true
+  max_retries: 3
+  retry_delay: 10
+  checkpoint_on_credential: true
+  checkpoint_on_vulnerability: true
+phase_detection:
+  lateral_movement_admin_creds: 3
+  lateral_movement_owned_hosts: 5
+  min_slots_per_role: 1
+context_management:
+  max_context_tokens: 50000
+  min_messages_to_keep: 15
+  max_output_chars: 3000
+vulnerability_priorities:
+  adcs_esc1: 1
+  adcs_esc4: 2
+  adcs_esc8: 3
+  constrained_delegation: 4
+  unconstrained_delegation: 5
+  rbcd: 6
+  krbtgt_hash: 7
+  domain_admin_hash: 8
+  acl_abuse: 9
+  mssql_impersonation: 10
+  mssql_linked: 11
+  gpo_abuse: 12
+  laps_abuse: 13
+  dcsync: 14
+  shadow_credentials: 15
+  kerberoast: 20
+  asreproast: 21
+  password_spray: 50
+logging:
+  level: INFO
+  format: '%(asctime)s | %(levelname)s | %(name)s | %(message)s'
+  file: /var/lib/ares/logs/operation.log
+  max_size_mb: 100
+  backup_count: 5
+resources:
+  max_concurrent_tasks: 10
+  max_credentials_per_expansion: 100
+  max_hosts_per_scan: 50
+  credential_cache_ttl: 3600
+security:
+  verify_ssl: true
+  encrypted_state: false
+  audit_logging: true
+  rate_limiting:
+    enabled: true
+    max_requests_per_minute: 60
+grafana:
+  enabled: false
+  dashboard_uid: ares-redteam
+observability:
+  loki_url: ''
+  prometheus_url: http://localhost:9090

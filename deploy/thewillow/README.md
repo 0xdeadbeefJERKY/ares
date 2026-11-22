@@ -1,0 +1,97 @@
+# Ares on thewillow — local deployment
+
+Dreadnode [Ares](https://github.com/dreadnode/ares) installed alongside the two
+DreadGOAD ranges (GOAD `10.1.10.0/24`, variant `10.2.10.0/24`, both inside the
+Ludus VM at `192.168.122.10`), configured to the contract in
+`~/src/range-stack/labels/ARES-INTEGRATION.md`.
+
+## Install
+
+```bash
+sudo ~/src/ares/deploy/thewillow/ares-setup.sh
+```
+
+Idempotent. Builds nothing (binary prebuilt at `~/src/ares/target/release/ares`);
+it ends with a range-reachability check (`10.1.10.10:445`, `10.2.10.37:445`).
+Prereq: the Ludus-side SNAT (already applied — see below).
+
+## What runs where
+
+| Piece | Location | Owner | Notes |
+|---|---|---|---|
+| `ares` binary | `/opt/ares/bin/ares` | root | prebuilt release, ares 0.2.0 |
+| config | `/opt/ares/etc/ares.yaml` | root 0644 | all 8 roles → GLM-5.3-Flash |
+| env (secrets) | `/opt/ares/etc/ares.env` | root:ares 0640 | Redis pw + NATS token |
+| attack tooling | `/opt/ares/tools{,-pywhisker,-tk}`, `/opt/ares/{Responder,krbrelayx,targetedKerberoast}` | root | venvs + git clones; `tools/bin` is on ares' PATH |
+| wordlists | `/usr/share/wordlists/{rockyou.txt,seclists}` | root | canonical paths the cracker expects |
+| **data** (Redis, NATS JS, reports, logs, loot) | `/var/lib/ares` | **ares, 0700** | never readable by `detect` |
+| Redis | `127.0.0.1:6391` (password) | ares | dedicated instance, Ares state |
+| NATS | `127.0.0.1:4222` (token) | ares | JetStream broker |
+| dispatcher | `ares-dispatch.service` | ares | BLPOP `ares:operations`, runs orchestrators serialized |
+| window agent | `ares-window-agent.timer` (10 min) | ares | the rangelabels gate |
+
+LLM: `http://100.75.244.57:8888/v1` (spark-f589 on the Tailnet), model
+`GLM-5.3-Flash-EXL3`, wired through Ares' `ollama/` OpenAI-compatible provider
+(`OLLAMA_BASE_URL`). No API key needed. Verified working incl. tool-calls.
+
+## Network path (attacker traffic)
+
+```
+willow (src 192.168.122.1)
+  → route 10.1/16 + 10.2/16 via 192.168.122.10        [ares-range-routes.service]
+  → Ludus VM SNAT → src 192.0.2.250, vmbr1000         [ares-attack-net.service on ludus]
+  → range router (192.0.2.101 GOAD / .102 variant)
+  → range hosts
+```
+
+* `192.0.2.250` is a secondary IP on the Ludus VM so it answers ARP for the
+  SNAT source; the routers reply via their default gw (`192.0.2.254`) and the
+  Ludus VM de-SNATs back to the willow.
+* The willow's routes define the attacker's entire reachable scope
+  (10.1/16 + 10.2/16 only) — the contract's network rule is enforced by routing.
+* `192.0.2.254` (Ludus) stays out of attack traffic, so the telemetry
+  provenance tag for it never collides with attacks. The fixed attacker IP
+  `192.0.2.250` is a documented evaluation limitation (contract §5).
+
+## Operations
+
+* **Automatic (intended path):** `rangelabels` plans sparse windows; the window
+  agent (10-min timer) submits one op per due window — only when the dispatcher
+  is idle and ≥20 min remain — and stops the op before the window ends. It is
+  inert until `sudo ~/src/range-stack/labels/deploy/install.sh` creates the
+  rangelabels user (`no gate → no attacks`).
+* **Manual (inside a window only):**
+  ```bash
+  aresctl ops submit thewillow-goad sevenkingdoms.local \
+    --ips 10.1.10.10,10.1.10.11,10.1.10.12,10.1.10.22,10.1.10.23,10.1.10.31,10.1.10.32 \
+    --pin-active --model ollama/GLM-5.3-Flash-EXL3
+  aresctl ops status --latest
+  aresctl ops loot --latest --watch 10
+  ```
+  The variant is targeted by IP only (`10.2.10.37,.141,.88,.203,.64,.117,.172`)
+  — Ares discovers its names; no mapping ever leaves the operator side.
+* After each window the ranges are reverted to `clean-baseline-20261120`
+  (operator, per contract §5).
+
+## Contract compliance map
+
+| Rule | How it's met |
+|---|---|
+| dedicated ares user, no sudo/docker, 0700 home | `ares-setup.sh` §user; only group = its own |
+| Ares Redis/PG/reports/loot/log private | all under `/var/lib/ares` (0700); Redis on 6391 behind a password; no Elastic anywhere |
+| no blue team | `grafana.enabled: false`, no Loki/Grafana env, no blue agents deployed |
+| attacks only in rangelabels windows | `ares-window-agent` (gate) + serialized dispatcher; agent inert without the gate |
+| ares may run only `rangelabels due`/`record` | `sudoers.ares-rangelabels` (exact argv match) |
+| variant privacy | IP-only targeting; no variant names/mapping in any ares config |
+| GPU timing leak | none — GLM-5.3 is remote; thewillow GPUs untouched |
+
+## Troubleshooting
+
+```bash
+systemctl status ares-redis ares-nats ares-dispatch ares-window-agent.timer
+sudo tail -f /var/lib/ares/logs/dispatch.log /var/lib/ares/logs/window-agent.log
+aresctl config show --models
+# reachability from the willow (routes + SNAT):
+nc -z 10.1.10.10 445 && nc -z 10.2.10.37 445
+# on the Ludus VM: ip addr show vmbr1000 (192.0.2.250), iptables -t nat -S POSTROUTING
+```

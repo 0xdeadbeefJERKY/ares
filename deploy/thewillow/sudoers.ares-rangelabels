@@ -1,0 +1,4 @@
+# ares may only read the open scheduling window and record labels.
+# It must never run `windows` (future schedule), `labels` or `score`.
+ares ALL=(rangelabels) NOPASSWD: /opt/rangelabels/bin/rangelabels due
+ares ALL=(rangelabels) NOPASSWD: /opt/rangelabels/bin/rangelabels record
