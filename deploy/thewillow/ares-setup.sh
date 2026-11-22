@@ -68,9 +68,10 @@ fi
 if grep -q CHANGE_NATS_TOKEN /opt/ares/etc/ares.env; then
   sed -i "s/CHANGE_NATS_TOKEN/$(openssl rand -hex 24)/" /opt/ares/etc/ares.env
 fi
-. /opt/ares/etc/ares.env 2>/dev/null || true
-REDIS_PW="$(printf '%s' "${ARES_REDIS_URL:-}" | grep -oP '(?<=redis://:)[^@]+')"
-NATS_TOKEN="$(printf '%s' "${ARES_NATS_URL:-}" | grep -oP '(?<=nats://)[^@]+')"
+# Extract just the two secrets — do NOT source the file here (it sets HOME etc.,
+# which would point root's pip cache into the ares user's home).
+REDIS_PW="$(sed -n 's/^ARES_REDIS_URL=redis:\/\/:\([^@]*\)@.*/\1/p' /opt/ares/etc/ares.env)"
+NATS_TOKEN="$(sed -n 's/^ARES_NATS_URL=nats:\/\/\([^@]*\)@.*/\1/p' /opt/ares/etc/ares.env)"
 
 cat > /opt/ares/etc/redis.conf <<EOF
 # Ares dedicated Redis — localhost, ares-owned data, password-protected.
@@ -101,26 +102,48 @@ jetstream {
 EOF
 chown root:ares /opt/ares/etc/nats.conf; chmod 0640 /opt/ares/etc/nats.conf
 
-echo "==> attack tooling (python venv + git tools)"
-install -d -m 0755 -o root -g root /opt/ares/tools /opt/ares/tools/bin
-python3 -m venv /opt/ares/tools
-/opt/ares/tools/bin/pip install -q --upgrade pip
-/opt/ares/tools/bin/pip install -q \
-  "impacket @ git+https://github.com/fortra/impacket.git@impacket_0_13_0" \
-  netexec certipy-ad lsassy sprayhound bloodyAD mitm6 Coercer \
-  bloodhound-python adidnsdump dploot
+echo "==> python 3.13 for tooling (the box's python3 is 3.14; netexec & co. don't ship for it yet)"
+# uv is fetched from PyPI (the wheel bundles a self-contained binary) and keeps
+# its CPython under /opt/ares/python — root-owned, world-executable, so the
+# ares user can run the venvs. Nothing lands in the operator's home.
+if [ ! -x /opt/ares/uv-venv/bin/uv ]; then
+  python3 -m venv /opt/ares/uv-venv
+  /opt/ares/uv-venv/bin/pip install -q --no-cache-dir uv
+fi
+export UV_PYTHON_INSTALL_DIR=/opt/ares/python
+/opt/ares/uv-venv/bin/uv python install 3.13
+PY="$(ls -d /opt/ares/python/cpython-3.13*/bin/python3 2>/dev/null | head -1)"
+[ -n "$PY" ] || { echo "FATAL: uv did not produce a python 3.13" >&2; exit 1; }
+chmod -R a+rX /opt/ares/python /opt/ares/uv-venv
+
+echo "==> attack tooling (python 3.13 venvs + git tools)"
+PIP() { "$PY" -m pip --no-cache-dir "$@"; }
+# Core: NetExec is distributed from git (not on PyPI) and itself depends on
+# git-main impacket, so install both from the same sources in one resolve.
+"$PY" -m venv --clear /opt/ares/tools
+PIP install -q --upgrade pip
+PIP install \
+  "netexec @ git+https://github.com/Pennyw0rth/NetExec" \
+  "impacket @ git+https://github.com/fortra/impacket"
+# The rest — tolerate individual failures so one broken package can't block
+# the whole install; the summary below lists what needs attention.
+FAILED=""
+for pkg in certipy-ad lsassy dploot bloodyAD mitm6 Coercer sprayhound adidnsdump bloodhound-python; do
+  PIP install -q "$pkg" || { FAILED="$FAILED $pkg"; echo "WARN: $pkg failed to install"; }
+done
+[ -z "$FAILED" ] || echo "WARN: tools needing attention:$FAILED"
 # pywhisker needs pyOpenSSL<25 in its own venv (its PFX export uses
 # OpenSSL.crypto.PKCS12); a shared pin would break netexec/impacket-ldap.
-python3 -m venv /opt/ares/tools-pywhisker
-/opt/ares/tools-pywhisker/bin/pip install -q "pyOpenSSL<25" pywhisker
+"$PY" -m venv --clear /opt/ares/tools-pywhisker
+PIP install -q "pyOpenSSL<25" pywhisker
 ln -sf /opt/ares/tools-pywhisker/bin/pywhisker /opt/ares/tools/bin/pywhisker
 # targetedKerberoast: clone + own venv, wrapper in tools/bin
 if [ ! -d /opt/ares/targetedKerberoast ]; then
   git clone -q --depth 1 https://github.com/ShutdownRepo/targetedKerberoast /opt/ares/targetedKerberoast
 fi
-python3 -m venv /opt/ares/tools-tk
-/opt/ares/tools-tk/bin/pip install -q -r /opt/ares/targetedKerberoast/requirements.txt 2>/dev/null || \
-  /opt/ares/tools-tk/bin/pip install -q impacket dnspython
+"$PY" -m venv --clear /opt/ares/tools-tk
+/opt/ares/tools-tk/bin/pip install -q --no-cache-dir -r /opt/ares/targetedKerberoast/requirements.txt 2>/dev/null || \
+  /opt/ares/tools-tk/bin/pip install -q --no-cache-dir impacket dnspython
 printf '#!/bin/sh\nexec /opt/ares/tools-tk/bin/python3 /opt/ares/targetedKerberoast/targetedKerberoast.py "$@"\n' \
   > /opt/ares/tools/bin/targetedKerberoast.py
 chmod 0755 /opt/ares/tools/bin/targetedKerberoast.py
@@ -131,11 +154,22 @@ ln -sf /opt/ares/Responder/Responder.py /opt/ares/tools/bin/responder
 [ -d /opt/ares/krbrelayx ] || git clone -q --depth 1 https://github.com/dirkjanm/krbrelayx /opt/ares/krbrelayx
 ln -sf /opt/ares/krbrelayx/addspn.py /opt/ares/tools/bin/addspn.py
 ln -sf /opt/ares/krbrelayx/krbrelayx.py /opt/ares/tools/bin/krbrelayx.py
-# impacket *.py aliases (dispatch uses both impacket-X and X.py spellings)
-for f in /opt/ares/tools/bin/impacket-*; do
-  [ -e "$f" ] || continue
-  ln -sf "$f" "/opt/ares/tools/bin/$(basename "$f" | sed 's/^impacket-//').py"
-done
+# impacket installs its examples as bin/X.py, but ares dispatch calls
+# impacket-X — generate the prefixed aliases from impacket's own file list.
+"$PY" - <<'PY'
+import os
+from importlib.metadata import distribution
+bindir = "/opt/ares/tools/bin"
+made = 0
+for f in distribution("impacket").files or []:
+    p = str(f)
+    if p.endswith(".py") and "/bin/" in p:
+        base = os.path.basename(p)
+        link = os.path.join(bindir, f"impacket-{base[:-3]}")
+        if not os.path.exists(link):
+            os.symlink(os.path.join(bindir, base), link); made += 1
+print(f"generated {made} impacket-* aliases")
+PY
 # common lowercase alias for PetitPotam
 [ -e /opt/ares/tools/bin/impacket-PetitPotam ] && \
   ln -sf /opt/ares/tools/bin/impacket-PetitPotam /opt/ares/tools/bin/petitpotam || true

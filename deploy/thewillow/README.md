@@ -32,7 +32,7 @@ Prereq: the Ludus-side SNAT (already applied — see below).
 | `ares` binary | `/opt/ares/bin/ares` | root | prebuilt release, ares 0.2.0 |
 | config | `/opt/ares/etc/ares.yaml` | root 0644 | all 8 roles → GLM-5.3-Flash |
 | env (secrets) | `/opt/ares/etc/ares.env` | root:ares 0640 | Redis pw + NATS token |
-| attack tooling | `/opt/ares/tools{,-pywhisker,-tk}`, `/opt/ares/{Responder,krbrelayx,targetedKerberoast}` | root | venvs + git clones; `tools/bin` is on ares' PATH |
+| attack tooling | `/opt/ares/tools{,-pywhisker,-tk}`, `/opt/ares/{Responder,krbrelayx,targetedKerberoast}` | root | venvs on a self-contained CPython 3.13 (`/opt/ares/python`, via uv — the box's python 3.14 is too new); netexec+impacket from git, `impacket-X` aliases generated from impacket's RECORD; `tools/bin` is on ares' PATH |
 | wordlists | `/usr/share/wordlists/{rockyou.txt,seclists}` | root | canonical paths the cracker expects |
 | **data** (Redis, NATS JS, reports, logs, loot) | `/var/lib/ares` | **ares, 0700** | never readable by `detect` |
 | Redis | `127.0.0.1:6391` (password) | ares | dedicated instance, Ares state |
