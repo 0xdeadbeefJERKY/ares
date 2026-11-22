@@ -50,13 +50,20 @@ LLM: `http://100.75.244.57:8888/v1` (spark-f589 on the Tailnet), model
 willow (src 192.168.122.1)
   → route 10.1/16 + 10.2/16 via 192.168.122.10        [ares-range-routes.service]
   → Ludus VM SNAT → src 192.0.2.250, vmbr1000         [ares-attack-net.service on ludus]
-  → range router (192.0.2.101 GOAD / .102 variant)
+  → range routers (192.0.2.101 GOAD / .102 variant)   [router-allow-192.0.2.250.sh]
   → range hosts
 ```
 
 * `192.0.2.250` is a secondary IP on the Ludus VM so it answers ARP for the
   SNAT source; the routers reply via their default gw (`192.0.2.254`) and the
   Ludus VM de-SNATs back to the willow.
+* **The range routers reject everything inbound on the external interface
+  except `192.0.2.254`** (Ludus's `LUDUS_DEFAULTS` chain). The script
+  `router-allow-192.0.2.250.sh` inserts an ACCEPT for `.250` at the top of
+  FORWARD on both routers (VMIDs 103/109 via `qm guest exec`), persists it to
+  `/etc/iptables/rules.v4`, and installs an `ares-allow.service` boot unit —
+  it has been applied; **a Ludus range redeploy flushes the FORWARD chain, so
+  re-run it** (same as the contract's bginfo-off.ps1 note).
 * The willow's routes define the attacker's entire reachable scope
   (10.1/16 + 10.2/16 only) — the contract's network rule is enforced by routing.
 * `192.0.2.254` (Ludus) stays out of attack traffic, so the telemetry
