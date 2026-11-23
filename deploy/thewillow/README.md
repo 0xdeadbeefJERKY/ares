@@ -122,3 +122,8 @@ trio so everything loads the current file:
 ```bash
 systemctl restart ares-redis ares-nats ares-dispatch
 ```
+
+**`nats: authorization violation` in the orchestrator log:** fixed in code
+(`27fdd34`) — async-nats ignores credentials embedded in the URL, so the
+token is now applied via `ConnectOptions`. If you see it again, the binary
+on the box predates the fix; redeploy `target/release/ares`.
