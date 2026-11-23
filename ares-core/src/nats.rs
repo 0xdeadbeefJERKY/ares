@@ -149,8 +149,34 @@ pub struct NatsBroker {
     jetstream: JetStreamContext,
 }
 
+/// Credentials embedded in a NATS URL, if any.
+///
+/// async_nats applies auth only from `ConnectOptions` — URL userinfo is
+/// parsed into the server address and then ignored. A bare `token@host`
+/// userinfo means token auth; `user:pass@host` means user/password auth.
+fn creds_from_url(url: &str) -> Option<async_nats::ConnectOptions> {
+    let authority = url.split_once("://")?.1.split(['/', '?']).next()?;
+    let userinfo = authority.rsplit_once('@')?.0;
+    if userinfo.is_empty() {
+        return None;
+    }
+    Some(match userinfo.split_once(':') {
+        Some((user, pass)) => {
+            async_nats::ConnectOptions::with_user_and_password(user.to_string(), pass.to_string())
+        }
+        None => async_nats::ConnectOptions::with_token(userinfo.to_string()),
+    })
+}
+
 impl NatsBroker {
     /// Connect to NATS at the given URL (e.g. `nats://nats.attack-simulation.svc:4222`).
+    ///
+    /// Credentials embedded in the URL are honored: `nats://token@host` means
+    /// token auth, `nats://user:pass@host` means user/password auth. This is
+    /// NOT redundant with the URL — async_nats never reads userinfo from the
+    /// address (its ServerAddr username()/password() accessors are unused), so
+    /// a `nats://TOKEN@host` URL would otherwise connect with no credentials
+    /// and be rejected by any token-authed server ("authorization violation").
     pub async fn connect(url: &str) -> Result<Self> {
         // Default async_nats request_timeout is 10s — far too short for
         // long-running tool dispatches (nmap full-port, secretsdump DRSUAPI,
@@ -162,7 +188,8 @@ impl NatsBroker {
             .and_then(|s| s.parse::<u64>().ok())
             .filter(|&n| n > 0)
             .unwrap_or(6000);
-        let client = async_nats::ConnectOptions::new()
+        let client = creds_from_url(url)
+            .unwrap_or_default()
             .request_timeout(Some(std::time::Duration::from_secs(request_timeout_secs)))
             .connect(url)
             .await
