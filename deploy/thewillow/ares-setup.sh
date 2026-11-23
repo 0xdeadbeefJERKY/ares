@@ -60,7 +60,7 @@ fi
 
 echo "==> secrets + service configs"
 install -m 0640 -o root -g ares "$SRC/ares.env" /opt/ares/etc/ares.env
-install -m 0644 -o root -g root "$SRC/ares.yaml" /opt/ares/etc/ares.yaml
+install -m 0640 -o root -g ares "$SRC/ares.yaml" /opt/ares/etc/ares.yaml
 # fill the two secrets once; keep them across re-runs
 if grep -q CHANGE_REDIS_PASSWORD /opt/ares/etc/ares.env; then
   sed -i "s/CHANGE_REDIS_PASSWORD/$(openssl rand -hex 16)/" /opt/ares/etc/ares.env
