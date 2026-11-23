@@ -59,13 +59,17 @@ if [ ! -x /opt/ares/bin/nats-server ]; then
 fi
 
 echo "==> secrets + service configs"
-install -m 0640 -o root -g ares "$SRC/ares.env" /opt/ares/etc/ares.env
 install -m 0640 -o root -g ares "$SRC/ares.yaml" /opt/ares/etc/ares.yaml
-# fill the two secrets once; keep them across re-runs
-if grep -q CHANGE_REDIS_PASSWORD /opt/ares/etc/ares.env; then
+# Secrets are generated ONCE and kept. Re-installing the ares.env template on
+# every run rotates the Redis password / NATS token; running services (which
+# hold env from their last start) keep the old values and everything that
+# reads the new file fails to authenticate — exactly the failure the first
+# real op hit on 2026-11-23. Re-install the template only on first install
+# or while placeholders are still unfilled. After any manual rotation:
+# restart ares-redis ares-nats ares-dispatch.
+if [ ! -f /opt/ares/etc/ares.env ] || grep -qE "CHANGE_REDIS_PASSWORD|CHANGE_NATS_TOKEN" /opt/ares/etc/ares.env; then
+  install -m 0640 -o root -g ares "$SRC/ares.env" /opt/ares/etc/ares.env
   sed -i "s/CHANGE_REDIS_PASSWORD/$(openssl rand -hex 16)/" /opt/ares/etc/ares.env
-fi
-if grep -q CHANGE_NATS_TOKEN /opt/ares/etc/ares.env; then
   sed -i "s/CHANGE_NATS_TOKEN/$(openssl rand -hex 24)/" /opt/ares/etc/ares.env
 fi
 # Extract just the two secrets — do NOT source the file here (it sets HOME etc.,

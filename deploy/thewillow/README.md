@@ -113,3 +113,12 @@ aresctl config show --models
 nc -z 10.1.10.10 445 && nc -z 10.2.10.37 445
 # on the Ludus VM: ip addr show vmbr1000 (192.0.2.250), iptables -t nat -S POSTROUTING
 ```
+
+**Redis/NATS `AuthenticationFailed` on submit:** the running services hold the
+credentials from their last start; if `ares.env` was regenerated since
+(older installer runs rotated secrets on every run — fixed), restart the
+trio so everything loads the current file:
+
+```bash
+systemctl restart ares-redis ares-nats ares-dispatch
+```
