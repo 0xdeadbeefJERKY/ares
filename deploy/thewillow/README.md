@@ -75,8 +75,9 @@ willow (src 192.168.122.1)
 * **Automatic (intended path):** `rangelabels` plans sparse windows; the window
   agent (10-min timer) submits one op per due window — only when the dispatcher
   is idle and ≥20 min remain — and stops the op before the window ends. It is
-  inert until `sudo ~/src/range-stack/labels/deploy/install.sh` creates the
-  rangelabels user (`no gate → no attacks`).
+  inert without the rangelabels gate — and the gate is live: **12 windows
+  were planned on 2026-11-23** (30-day horizon; first opens 2026-11-27
+  14:43 UTC on the variant). `rangelabels due` drives every submission.
 * **Manual (inside a window only):**
   ```bash
   aresctl ops submit thewillow-goad sevenkingdoms.local \
@@ -87,7 +88,7 @@ willow (src 192.168.122.1)
   ```
   The variant is targeted by IP only (`10.2.10.37,.141,.88,.203,.64,.117,.172`)
   — Ares discovers its names; no mapping ever leaves the operator side.
-* After each window the ranges are reverted to `clean-baseline-20261120`
+* After each window the ranges are reverted to `clean-baseline-20261123` (not 20261120: it predates the router ACCEPT rule and telemetry v2)
   (operator, per contract §5).
 
 ## Contract compliance map
