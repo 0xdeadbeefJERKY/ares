@@ -215,6 +215,20 @@ chmod 0755 /opt/ares/tools/bin/responder /opt/ares/tools/bin/responder.py \
   /opt/ares/tools/bin/krbrelayx /opt/ares/tools/bin/krbrelayx.py \
   /opt/ares/tools/bin/targetedKerberoast.py /opt/ares/tools/bin/targetedkerberoast.py
 
+# Single-file exploits the first real op flagged as missing (2026-11-23):
+# DFSCoerce (Wh04m1001) and the ZeroLogon tester (dirkjanm). Fetched once and
+# kept — like the secrets above, re-running the installer must not remove
+# tools the agent already expects to find.
+for spec in "dfscoerce|https://raw.githubusercontent.com/Wh04m1001/DFSCoerce/main/dfscoerce.py" \
+            "zerologon_tester|https://raw.githubusercontent.com/dirkjanm/CVE-2020-1472/master/cve-2020-1472-exploit.py"; do
+  n="${spec%%|*}"; u="${spec#*|}"
+  if [ ! -f "/opt/ares/tools/bin/$n" ]; then
+    curl -fsSL -o "/opt/ares/tools/bin/$n" "$u" &&
+      sed -i "1s|^.*|#!/opt/ares/tools/bin/python3|" "/opt/ares/tools/bin/$n" &&
+      chmod 0755 "/opt/ares/tools/bin/$n"
+  fi
+done
+
 # impacket installs its examples as bin/X.py, but ares dispatch calls both
 # impacket-X and bare X (secretsdump, ntlmrelayx, ...) — generate both alias
 # forms from impacket's own file list. smbclient stays samba's.
