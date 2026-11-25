@@ -127,3 +127,14 @@ systemctl restart ares-redis ares-nats ares-dispatch
 (`27fdd34`) — async-nats ignores credentials embedded in the URL, so the
 token is now applied via `ConnectOptions`. If you see it again, the binary
 on the box predates the fix; redeploy `target/release/ares`.
+
+**Tuning — stale-task reaper vs GLM latency:** op 1 (2026-11-23) had 111 of
+126 agent-loop tasks reaped mid-flight at ~330s: the orchestrator's
+`ARES_STALE_TASK_TIMEOUT_SECS` (default 300s) is shorter than a typical
+GLM loop (several multi-minute LLM calls on ~150k-token contexts). Set
+`ARES_STALE_TASK_TIMEOUT_SECS=900` in `ares.env` (2026-11-24) and restart
+`ares-dispatch`. Symptom if it regresses: `Removing stale task` warnings
+at uniform ages ≈ the cap in `orchestrator-op-*.log`. Note the yaml
+`timeouts.task_timeout` is unused by the orchestrator; the real knobs are
+this env var (per-task stale cap) and `timeouts.operation_timeout` (whole-op
+budget — op 1 ended at its 3600s cap, not at the window's T−5min).
