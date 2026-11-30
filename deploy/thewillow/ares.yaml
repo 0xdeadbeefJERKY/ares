@@ -5,7 +5,7 @@ operation:
   name: ares-multi-agent
   namespace: attack-simulation
   checkpoint_interval: 60
-  max_concurrent_tasks: 8
+  max_concurrent_tasks: 12
   task_dispatch_delay: 1.0
   rate_limit_backoff: 15.0
   rate_limit_threshold: 2
@@ -73,7 +73,7 @@ agents:
     max_steps: 300
   coercion:
     model: ollama/GLM-5.3-Flash-EXL3
-    max_steps: 30
+    max_steps: 100
 timeouts:
   agent_heartbeat: 180
   task_timeout: 300
@@ -121,7 +121,7 @@ logging:
   max_size_mb: 100
   backup_count: 5
 resources:
-  max_concurrent_tasks: 10
+  max_concurrent_tasks: 12
   max_credentials_per_expansion: 100
   max_hosts_per_scan: 50
   credential_cache_ttl: 3600

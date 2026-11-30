@@ -91,16 +91,26 @@ while IFS= read -r claim; do
   eval "$(python3 -c 'import json,sys; w=json.load(sys.stdin); print("WID=%s; RANGE=%s" % (w["window_id"], w["range"]))' <<<"$claim")"
   case "$RANGE" in
     goad)
-      DOMAIN=sevenkingdoms.local
+      # Seed the canonical GOAD low-priv beachhead (public upstream cred) so ops
+      # run a real credentialed chain (kerberoast/ACL/MSSQL/coercion) instead of
+      # stalling in unauth recon. --domain doubles as the credential's domain;
+      # north.sevenkingdoms.local is where robb.stark lives. Goad names on the
+      # ares side are pre-existing (no new exposure). Variant stays IP-only.
+      DOMAIN=north.sevenkingdoms.local
+      GOAD_CRED=(--username robb.stark --password sexywolfy)
       IPS=10.1.10.10,10.1.10.11,10.1.10.12,10.1.10.22,10.1.10.23,10.1.10.31,10.1.10.32 ;;
     variant)
       # No domain: Ares discovers it. No names, no mapping — IPs only.
+      # (No initial credential either: any valid variant username would be a
+      # persona name, which the contract bans ares-side. The variant's unauth
+      # chain is ZeroLogon on 10.2.10.88 — tooling is installed for it.)
       DOMAIN=""
+      GOAD_CRED=()
       IPS=10.2.10.37,10.2.10.141,10.2.10.88,10.2.10.203,10.2.10.64,10.2.10.117,10.2.10.172 ;;
     *) log "unknown range $RANGE for window $WID"; continue ;;
   esac
 
-  out="$(ares ops submit thewillow-"$RANGE" "$DOMAIN" --ips "$IPS" --pin-active --model ollama/GLM-5.3-Flash-EXL3 2>&1)"
+  out="$(ares ops submit thewillow-"$RANGE" "$DOMAIN" --ips "$IPS" "${GOAD_CRED[@]}" --pin-active --model ollama/GLM-5.3-Flash-EXL3 2>&1)"
   op_id="$(printf '%s\n' "$out" | grep -oE 'op-[0-9]{8}-[0-9]{6}' | tail -1)"
   if [ -n "$op_id" ]; then
     log "window $WID ($RANGE): submitted $op_id"
