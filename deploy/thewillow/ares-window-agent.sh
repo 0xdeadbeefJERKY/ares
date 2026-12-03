@@ -98,7 +98,7 @@ while IFS= read -r claim; do
       # ares side are pre-existing (no new exposure). Variant stays IP-only.
       DOMAIN=north.sevenkingdoms.local
       GOAD_CRED=(--username robb.stark --password sexywolfy)
-      IPS=10.1.10.10,10.1.10.11,10.1.10.12,10.1.10.22,10.1.10.23,10.1.10.31,10.1.10.32 ;;
+      IPS=10.1.10.10,10.1.10.11,10.1.10.12,10.1.10.22,10.1.10.23,10.1.10.31,10.1.10.32,10.1.10.33,10.1.10.34 ;;
     variant)
       # No domain: Ares discovers it. No names, no mapping — IPs only.
       # (No initial credential either: any valid variant username would be a
@@ -106,7 +106,7 @@ while IFS= read -r claim; do
       # chain is ZeroLogon on 10.2.10.88 — tooling is installed for it.)
       DOMAIN=""
       GOAD_CRED=()
-      IPS=10.2.10.37,10.2.10.141,10.2.10.88,10.2.10.203,10.2.10.64,10.2.10.117,10.2.10.172 ;;
+      IPS=10.2.10.37,10.2.10.141,10.2.10.88,10.2.10.203,10.2.10.64,10.2.10.117,10.2.10.172,10.2.10.226,10.2.10.149 ;;
     *) log "unknown range $RANGE for window $WID"; continue ;;
   esac
 

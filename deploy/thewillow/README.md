@@ -88,7 +88,7 @@ willow (src 192.168.122.1)
   ```
   The variant is targeted by IP only (`10.2.10.37,.141,.88,.203,.64,.117,.172`)
   — Ares discovers its names; no mapping ever leaves the operator side.
-* After each window the ranges are reverted to `clean-baseline-20261123` (not 20261120: it predates the router ACCEPT rule and telemetry v2)
+* After each window the ranges are reverted to `clean-baseline-20261203`, then powered on (`lu <range> power on -n all`). Not 20261201: the six VMs added that day have no snapshot of that name. Not 20261125: it predates the persona realism changes. Not 20261123: it predates in-range time sync, so hosts boot +5h/+8h. Never 20261120: it predates the router ACCEPT rule and telemetry v2
   (operator, per contract §5).
 
 ## Contract compliance map
