@@ -34,13 +34,17 @@ windows="$(sudo -n -u rangelabels "$RL" due 2>/dev/null)" || { log "gate refused
 now_epoch=$(date +%s)
 
 # --- stop ops in time (contract rule 2: an op must END before the window's end) -
-# Issued at T-5min so the stop lands inside the window even with the 10-min timer.
+# Issued at T-5min... but the tick is 600 s apart, so a 300 s threshold lets the
+# stop land up to 5 min AFTER the end (observed on window 2: stop at end+41 s).
+# 900 s = one tick + 5 min: the first tick where ≤15 min remain stops the op,
+# so it always ends ~5-10 min before the window closes. The orchestrator's own
+# 7200 s budget and the ≥20-min submit rule are unaffected.
 python3 - "$STATE" "$now_epoch" <<'PY' > "$STATE_DIR/stop.txt" 2>>/var/lib/ares/logs/window-agent.log
 import json, sys, datetime
 state, now = json.load(open(sys.argv[1])), int(sys.argv[2])
 for wid, e in state.items():
     end = datetime.datetime.fromisoformat(e["end"].replace("Z", "+00:00")).timestamp()
-    if end - now <= 300 and e.get("op_id") and e.get("status", "") != "stopped":
+    if end - now <= 900 and e.get("op_id") and e.get("status", "") != "stopped":
         print(e["op_id"])
 PY
 while read -r op_id; do
