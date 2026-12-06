@@ -88,8 +88,49 @@ willow (src 192.168.122.1)
   ```
   The variant is targeted by IP only (`10.2.10.37,.141,.88,.203,.64,.117,.172`)
   — Ares discovers its names; no mapping ever leaves the operator side.
-* After each window the ranges are reverted to `clean-baseline-20261203`, then powered on (`lu <range> power on -n all`). Not 20261201: the six VMs added that day have no snapshot of that name. Not 20261125: it predates the persona realism changes. Not 20261123: it predates in-range time sync, so hosts boot +5h/+8h. Never 20261120: it predates the router ACCEPT rule and telemetry v2
+* After each window each range is reverted to **its own baseline**, then
+  powered on (`lu <range> power on -n all`; a `--noRAM` revert leaves every
+  VM off, so never skip the power-on). All 11 VMs of the range are covered:
+  **GOAD → `clean-baseline-20261203`**, **variant → `clean-baseline-20261205`**.
+  Never `clean-baseline-20261203` on the **variant** (it was taken after
+  window 2 with no revert in between, so it carries window 2's leftovers),
+  never `post-ops-20261205` on either range (post-window evidence only), and
+  never `20261201` (the six VMs added that day have no snapshot of that
+  name), `20261125` (predates the persona realism changes), `20261123`
+  (predates in-range time sync, so hosts boot +5h/+8h) or `20261120`
+  (predates the router ACCEPT rule and telemetry v2)
   (operator, per contract §5).
+
+## After each window
+
+1. **Confirm the op stopped.** `tail /var/lib/ares/logs/window-agent.log`
+   (the agent stops ops from T−15 min) and
+   `tail /var/lib/ares/logs/dispatch.log` (`Operation finished … (rc=0)`).
+   `Operation … is not running` at the stop means the op had already
+   self-finalized at its budget — it ended before the window closed either
+   way. The op id is in `/var/lib/ares/agent/state.json` under the window
+   number.
+2. **Generate the label JSON** for the operator — they review it, then record
+   it with `--record`; nothing is recorded on this side:
+   ```bash
+   sudo sh -c '. /opt/ares/etc/ares.env
+     export REDISCLI_AUTH="${ARES_REDIS_URL#redis://:}"; REDISCLI_AUTH="${REDISCLI_AUTH%%@*}"
+     redis-cli --no-auth-warning --raw -p 6391 LRANGE "ares:op:<op-id>:timeline" 0 -1 > /tmp/opencode/<op-id>-timeline.jsonl'
+   sudo python3 ~/src/range-stack/labels/ares_convert.py \
+     /var/lib/ares/logs/orchestrator-<op-id>.log --window-id <n> \
+     --timeline /tmp/opencode/<op-id>-timeline.jsonl > /tmp/opencode/labels-w<n>.jsonl
+   ```
+3. **Revert to the per-range baseline** (see Operations above) and
+   `lu <range> power on -n all`.
+4. **≈15 minutes later, confirm the hosts ship to Elastic with current
+   timestamps:**
+   ```bash
+   K=$(sudo cat /var/lib/rangelabels/elastic.apikey)
+   curl -sk -H "Authorization: ApiKey $K" -H "Content-Type: application/json" \
+     https://127.0.0.1:9200/_query \
+     -d '{"query":"FROM filebeat-* | WHERE @timestamp > NOW() - 15 minutes | STATS n = COUNT(*)"}'
+   ```
+   Both ranges should be reporting (9/9 Windows hosts each).
 
 ## Contract compliance map
 
