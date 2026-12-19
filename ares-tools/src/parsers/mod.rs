@@ -648,6 +648,21 @@ pub fn parse_tool_output(tool_name: &str, output: &str, params: &Value) -> Value
                 }]);
             }
         }
+        "zerologon_exploit" | "zerologon_restore" => {
+            // zerologon.py (embedded helper) prints, on a successful reset:
+            //   [+] ZEROLOGON_RESET_OK username=DC01$ domain=contoso.local ntlm=31d6cfe0...
+            // Record the EMPTY NTLM hash for the machine account principal so the
+            // worker credential resolver dispatches the follow-up no-auth
+            // secretsdump — without it, dispatch refuses with "state holds no
+            // password, no NTLM/AES hash" (the exact dead end hit before this
+            // primitive existed). The restore prints ZEROLOGON_RESTORE_OK but
+            // mints no evidence; the arm exists so it never falls to `_ => {}`.
+            if tool_name == "zerologon_exploit" {
+                if let Some(entry) = parse_zerologon_reset(output) {
+                    set_if_nonempty(&mut discoveries, "hashes", vec![entry]);
+                }
+            }
+        }
         "psexec" | "psexec_kerberos" | "wmiexec" | "wmiexec_kerberos" | "smbexec"
         | "smbexec_kerberos" | "pth_winexe" | "pth_wmic" | "pth_rpcclient" => set_if_nonempty(
             &mut discoveries,
@@ -1146,6 +1161,50 @@ pub(crate) fn is_zerologon_vulnerable(output: &str) -> bool {
     positive_token || positive_phrase
 }
 
+/// Extract the `ZEROLOGON_RESET_OK` record from `zerologon_exploit` output.
+///
+/// Line contract (emitted by the embedded helper `privesc/zerologon.py`):
+/// `[+] ZEROLOGON_RESET_OK username=<mach>$ domain=<realm> ntlm=<32hex>`
+///
+/// The recorded hash is the well-known empty NTLM value, attributed to the
+/// machine account principal — exactly the material the worker credential
+/// resolver needs to dispatch the follow-up no-auth secretsdump. Returns
+/// `None` when the helper never announced a successful reset (patched DC,
+/// timeout, wrong dc_host), so nothing is minted from a failed exploit.
+fn parse_zerologon_reset(output: &str) -> Option<Value> {
+    for line in output.lines() {
+        let line = line.trim();
+        let Some(rest) = line.strip_prefix("[+] ZEROLOGON_RESET_OK ") else {
+            continue;
+        };
+        let mut username = "";
+        let mut domain = "";
+        let mut ntlm = "";
+        for kv in rest.split_whitespace() {
+            if let Some((key, value)) = kv.split_once('=') {
+                match key {
+                    "username" => username = value,
+                    "domain" => domain = value,
+                    "ntlm" => ntlm = value,
+                    _ => {}
+                }
+            }
+        }
+        let valid_hash =
+            ntlm.len() == 32 && ntlm.chars().all(|c| c.is_ascii_hexdigit());
+        if username.ends_with('$') && !domain.is_empty() && valid_hash {
+            return Some(json!({
+                "username": username,
+                "domain": domain,
+                "hash_value": ntlm.to_ascii_lowercase(),
+                "hash_type": "ntlm",
+                "source": "zerologon_exploit",
+            }));
+        }
+    }
+    None
+}
+
 /// Check if a string looks like an IPv4 address (public for recon module).
 pub fn looks_like_ip_pub(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
@@ -1249,6 +1308,8 @@ mod tests {
         "wmiexec_kerberos",
         "xfreerdp",
         "zerologon_check",
+        "zerologon_exploit",
+        "zerologon_restore",
     ];
 
     fn fully_populated_params() -> Value {
@@ -2266,6 +2327,52 @@ CONTOSO\\svc_sql:P@ssw0rd!
             a["vulnerabilities"][0]["vuln_id"],
             b["vulnerabilities"][0]["vuln_id"]
         );
+    }
+
+    #[test]
+    fn parse_tool_output_zerologon_exploit_records_empty_machine_hash() {
+        // The whole point of the record: the worker credential resolver needs
+        // an NTLM hash for the machine account principal so the follow-up
+        // no-auth secretsdump dispatch is allowed.
+        let output = "[*] attempt 32: no zero-credential auth yet\n\
+             [+] ZEROLOGON_RESET_OK username=DC01$ domain=contoso.local \
+             ntlm=31d6cfe0d16ae931b73c59d7e0c089c0\n";
+        let discoveries = parse_tool_output("zerologon_exploit", output, &json!({}));
+        let hashes = discoveries["hashes"].as_array().expect("hashes array");
+        assert_eq!(hashes.len(), 1);
+        assert_eq!(hashes[0]["username"], "DC01$");
+        assert_eq!(hashes[0]["domain"], "contoso.local");
+        assert_eq!(hashes[0]["hash_type"], "ntlm");
+        assert_eq!(
+            hashes[0]["hash_value"],
+            "31d6cfe0d16ae931b73c59d7e0c089c0"
+        );
+        assert_eq!(hashes[0]["source"], "zerologon_exploit");
+    }
+
+    #[test]
+    fn parse_tool_output_zerologon_exploit_silent_without_reset_marker() {
+        // A patched DC (or a timeout) prints progress but never the marker —
+        // nothing may be minted, or a failed exploit would look like loot.
+        let output = "[*] attempt 64: no zero-credential auth yet\n";
+        let discoveries = parse_tool_output("zerologon_exploit", output, &json!({}));
+        assert!(discoveries.get("hashes").is_none());
+    }
+
+    #[test]
+    fn parse_tool_output_zerologon_exploit_rejects_malformed_marker() {
+        // Wrong hash length or a non-machine-account principal must not record.
+        let output = "[+] ZEROLOGON_RESET_OK username=DC01 domain=contoso.local ntlm=deadbeef\n";
+        let discoveries = parse_tool_output("zerologon_exploit", output, &json!({}));
+        assert!(discoveries.get("hashes").is_none());
+    }
+
+    #[test]
+    fn parse_tool_output_zerologon_restore_mints_nothing() {
+        let output = "[+] ZEROLOGON_RESTORE_OK username=DC01$ domain=contoso.local\n";
+        let discoveries = parse_tool_output("zerologon_restore", output, &json!({}));
+        assert!(discoveries.get("hashes").is_none());
+        assert!(discoveries.get("credentials").is_none());
     }
 
     #[test]

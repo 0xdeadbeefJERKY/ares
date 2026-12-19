@@ -35,7 +35,16 @@ pub enum MutationClass {
 pub const ALLOW_IRREVERSIBLE_ENV: &str = "ARES_ALLOW_IRREVERSIBLE_MUTATION";
 
 /// Tools whose effect cannot be undone from their arguments.
-const IRREVERSIBLE_TOOLS: &[&str] = &["bloodyad_set_password"];
+///
+/// The ZeroLogon primitives overwrite the DC machine account password. The
+/// restore path exists (`zerologon_restore`), but its input is the original
+/// hash — which only the agent holds after the post-reset secretsdump — so
+/// teardown can never derive it from the call arguments alone.
+const IRREVERSIBLE_TOOLS: &[&str] = &[
+    "bloodyad_set_password",
+    "zerologon_exploit",
+    "zerologon_restore",
+];
 
 /// Tools that write to the target but whose change is recoverable.
 ///
@@ -208,6 +217,13 @@ mod tests {
             classify("bloodyad_set_password"),
             MutationClass::Irreversible
         );
+    }
+
+    #[test]
+    fn zerologon_password_overwrites_are_irreversible() {
+        for tool in ["zerologon_exploit", "zerologon_restore"] {
+            assert_eq!(classify(tool), MutationClass::Irreversible, "{tool}");
+        }
     }
 
     #[test]

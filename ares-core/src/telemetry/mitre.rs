@@ -125,6 +125,8 @@ pub static TOOL_TO_TECHNIQUE: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
         ("dnstool", "T1484.001"),
         ("nopac", "T1068"),
         ("printnightmare", "T1068"),
+        ("zerologon_exploit", "T1210"),
+        ("zerologon_restore", "T1210"),
         ("petitpotam_unauth", "T1187"),
         ("dacl_edit", "T1222.001"),
         ("owner_edit", "T1222.001"),

@@ -5,7 +5,7 @@
 //! - `delegation` — Kerberos delegation tools (find_delegation, S4U, RBCD)
 //! - `tickets` — Golden ticket, trust keys, SID lookup, DNS tool
 //! - `escalation` — Windows privesc binaries, gMSA, unconstrained delegation
-//! - `cve_exploits` — noPac, PrintNightmare, PetitPotam
+//! - `cve_exploits` — noPac, PrintNightmare, PetitPotam, ZeroLogon
 
 pub(super) mod adcs;
 mod cve_exploits;

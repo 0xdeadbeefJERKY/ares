@@ -201,6 +201,8 @@ pub async fn dispatch(tool_name: &str, arguments: &Value) -> Result<ToolOutput> 
         "nopac" => privesc::nopac(arguments).await,
         "printnightmare" => privesc::printnightmare(arguments).await,
         "petitpotam_unauth" => privesc::petitpotam_unauth(arguments).await,
+        "zerologon_exploit" => privesc::zerologon_exploit(arguments).await,
+        "zerologon_restore" => privesc::zerologon_restore(arguments).await,
         "windows_stage_and_run" => privesc::windows_stage_and_run(arguments).await,
 
         "bloodyad_add_group_member" => acl::bloodyad_add_group_member(arguments).await,

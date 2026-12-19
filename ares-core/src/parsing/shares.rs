@@ -63,7 +63,7 @@ pub fn extract_shares(output: &str) -> Vec<ParsedShare> {
                 .unwrap_or_default();
 
             results.push(ParsedShare {
-                host: host.clone(),
+                host,
                 name,
                 permissions,
                 comment,
